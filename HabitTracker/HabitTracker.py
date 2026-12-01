@@ -3,6 +3,8 @@ from tkinter import messagebox, Canvas
 from datetime import date, timedelta
 import calendar
 
+from database import init_database
+
 ctk.set_appearance_mode("light")
 ctk.set_default_color_theme("green")
 
@@ -605,7 +607,6 @@ class HabitTracker(ctk.CTk):
         else:
             habit["done"].add(key)
 
-        # проще перерисовать экран, чем возиться с отдельным виджетом
         self.show_screen("Сегодня")
 
     def choose_date(self):
@@ -1304,3 +1305,768 @@ class HabitTracker(ctk.CTk):
 
         # считаем процент по каждому интервалу
         values = []
+        for period in periods:
+
+            if period["start"] > today:
+                value = 0
+            else:
+
+                end = min(period["end"], today)
+
+                value = self.period_percentage(
+                    period["start"],
+                    end
+                )
+
+            values.append(value)
+
+
+        # Заголовок диаграммы
+
+
+        chart_top = ctk.CTkFrame(
+            parent,
+            fg_color="transparent"
+        )
+
+        chart_top.pack(
+            fill="x",
+            padx=20,
+            pady=(8, 5)
+        )
+
+        self.label(
+            chart_top,
+            "Динамика выполнения",
+            17,
+            True
+        ).pack(side="left")
+
+        average = round(
+            sum(values) / len(values)
+        ) if values else 0
+
+        self.label(
+            chart_top,
+            f"Среднее: {average}%",
+            12,
+            True,
+            color=self.c("accent")
+        ).pack(side="right")
+
+        self.label(
+            parent,
+            "Процент выполненных запланированных привычек",
+            12,
+            color=self.c("muted")
+        ).pack(
+            anchor="w",
+            padx=20,
+            pady=(0, 10)
+        )
+
+
+        # Область диаграммы
+
+
+        chart_frame = ctk.CTkFrame(
+            parent,
+            fg_color="transparent"
+        )
+
+        chart_frame.pack(
+            fill="x",
+            padx=15,
+            pady=(0, 18)
+        )
+
+        chart_canvas = Canvas(
+            chart_frame,
+            height=275,
+            bg=self.c("surface"),
+            highlightthickness=0,
+            bd=0
+        )
+
+        chart_canvas.pack(
+            fill="x",
+            expand=True
+        )
+
+
+        # Рисование диаграммы
+
+
+        def draw(event=None):
+
+            chart_canvas.delete("all")
+
+            width = chart_canvas.winfo_width()
+
+            if width < 100:
+                return
+
+            height = 275
+
+            left = 48
+            right = width - 15
+            top = 15
+            bottom = 225
+
+            graph_height = bottom - top
+            graph_width = right - left
+
+            # Горизонтальная сетка
+            for level in [100, 75, 50, 25, 0]:
+
+                y = bottom - graph_height * level / 100
+
+                chart_canvas.create_line(
+                    left,
+                    y,
+                    right,
+                    y,
+                    fill=self.c("border"),
+                    width=1,
+                    dash=(3, 5)
+                )
+
+                chart_canvas.create_text(
+                    30,
+                    y,
+                    text=f"{level}%",
+                    fill=self.c("muted"),
+                    font=("Arial", 9),
+                    anchor="e"
+                )
+
+            count = len(periods)
+
+            if count == 0:
+                return
+
+            slot_width = graph_width / count
+
+            bar_width = min(
+                34,
+                max(9, slot_width * 0.48)
+            )
+
+            for index, value in enumerate(values):
+
+                center_x = (
+                    left
+                    + slot_width * index
+                    + slot_width / 2
+                )
+
+                bar_height = graph_height * value / 100
+
+                x1 = center_x - bar_width / 2
+                x2 = center_x + bar_width / 2
+
+                y2 = bottom
+                y1 = bottom - bar_height
+
+                # Фоновый столбец
+                chart_canvas.create_rectangle(
+                    x1,
+                    top,
+                    x2,
+                    bottom,
+                    fill=self.c("surface_alt"),
+                    outline=""
+                )
+
+                # Заполненная часть
+                if value > 0:
+
+                    chart_canvas.create_rectangle(
+                        x1,
+                        y1,
+                        x2,
+                        y2,
+                        fill=self.c("accent"),
+                        outline=""
+                    )
+
+                    # Закруглённая верхняя часть
+                    chart_canvas.create_oval(
+                        x1,
+                        y1 - bar_width / 2,
+                        x2,
+                        y1 + bar_width / 2,
+                        fill=self.c("accent"),
+                        outline=""
+                    )
+
+                # Значение над столбцом
+                if value > 0:
+
+                    chart_canvas.create_text(
+                        center_x,
+                        max(top + 9, y1 - 13),
+                        text=f"{value}%",
+                        fill=self.c("text"),
+                        font=("Arial", 9, "bold")
+                    )
+
+                # Подпись периода
+                chart_canvas.create_text(
+                    center_x,
+                    bottom + 22,
+                    text=periods[index]["label"],
+                    fill=self.c("muted"),
+                    font=("Arial", 9)
+                )
+
+        chart_canvas.bind(
+            "<Configure>",
+            draw
+        )
+
+        chart_canvas.after(100, draw)
+
+    def draw_calendar(self, parent):
+
+        header = ctk.CTkFrame(
+            parent,
+            fg_color="transparent"
+        )
+
+        header.pack(fill="x", padx=14, pady=(10, 6))
+
+        def previous_month():
+
+            self.calendar_month -= 1
+
+            if self.calendar_month < 1:
+                self.calendar_month = 12
+                self.calendar_year -= 1
+
+            self.show_screen("Статистика")
+
+        def next_month():
+
+            if (
+                self.calendar_year == date.today().year
+                and self.calendar_month == date.today().month
+            ):
+                return
+
+            self.calendar_month += 1
+
+            if self.calendar_month > 12:
+                self.calendar_month = 1
+                self.calendar_year += 1
+
+            self.show_screen("Статистика")
+
+        self.button(
+            header,
+            "‹",
+            previous_month,
+            width=30,
+            height=26
+        ).pack(side="left")
+
+        self.label(
+            header,
+            f"{MONTHS_RU[self.calendar_month - 1]} "
+            f"{self.calendar_year}",
+            14,
+            True
+        ).pack(side="left", expand=True, padx=12)
+
+        self.button(
+            header,
+            "›",
+            next_month,
+            width=30,
+            height=26
+        ).pack(side="right")
+
+        grid = ctk.CTkFrame(
+            parent,
+            fg_color="transparent"
+        )
+
+        grid.pack(padx=14, pady=(0, 12))
+
+        for col, name in enumerate(WEEKDAYS_RU):
+
+            self.label(
+                grid,
+                name,
+                10,
+                color=self.c("muted")
+            ).grid(
+                row=0,
+                column=col,
+                pady=2
+            )
+
+        month_calendar = calendar.monthcalendar(
+            self.calendar_year,
+            self.calendar_month
+        )
+
+        for row_index, week in enumerate(month_calendar, start=1):
+
+            for col_index, day_number in enumerate(week):
+
+                if day_number == 0:
+                    continue
+
+                current = date(
+                    self.calendar_year,
+                    self.calendar_month,
+                    day_number
+                )
+
+                is_today = current == date.today()
+
+                scheduled = self.scheduled_habits(current)
+
+                completed = self.completed_count(
+                    scheduled,
+                    current
+                )
+
+                if scheduled and completed == len(scheduled):
+                    color = self.c("success")
+                elif completed > 0:
+                    color = self.c("accent")
+                else:
+                    color = self.c("surface_alt")
+
+                text_color = (
+                    "#FFFFFF"
+                    if completed > 0
+                    else self.c("text")
+                )
+
+                cell = ctk.CTkFrame(
+                    grid,
+                    width=32,
+                    height=26,
+                    corner_radius=6,
+                    fg_color=color,
+                    border_width=1 if is_today else 0,
+                    border_color=self.c("text")
+                )
+
+                cell.grid(
+                    row=row_index,
+                    column=col_index,
+                    padx=2,
+                    pady=2
+                )
+
+                cell.grid_propagate(False)
+
+                self.label(
+                    cell,
+                    str(day_number),
+                    10,
+                    color=text_color
+                ).place(
+                    relx=0.5,
+                    rely=0.5,
+                    anchor="center"
+                )
+
+
+    # ЭКРАН 4. ДОСТИЖЕНИЯ
+
+
+    def screen_achievements(self, page):
+
+        self.page_header(
+            page,
+            "Достижения",
+            "Отмечай прогресс и радуйся каждому результату"
+        )
+
+        total_logs = sum(
+            len(h["done"])
+            for h in self.habits
+        )
+
+        active_count = len(self.active_habits())
+
+        definitions = [
+            (
+                "🌱",
+                "Первый шаг",
+                "Первая отметка выполнения",
+                total_logs >= 1,
+                "1 выполнение",
+                1
+            ),
+            (
+                "🔥",
+                "Неделя без пропусков",
+                "Серия из 7 дней",
+                any(h["streak"] >= 7 for h in self.habits),
+                "7 дней",
+                7
+            ),
+            (
+                "🏆",
+                "Месяц силы воли",
+                "Серия из 30 дней",
+                any(h["streak"] >= 30 for h in self.habits),
+                "30 дней",
+                30
+            ),
+            (
+                "💯",
+                "Сотня",
+                "Выполни привычки 100 раз",
+                total_logs >= 100,
+                f"{total_logs}/100",
+                min(total_logs / 100, 1)
+            ),
+            (
+                "📚",
+                "Коллекционер",
+                "Создай 5 привычек",
+                len(self.habits) >= 5,
+                f"{len(self.habits)}/5",
+                min(len(self.habits) / 5, 1)
+            ),
+            (
+                "⭐",
+                "Идеальная неделя",
+                "Выполни все запланированные привычки",
+                False,
+                "Пока не получено",
+                0
+            )
+        ]
+
+        for icon, title, description, unlocked, progress, value in definitions:
+
+            achievement = self.card(page)
+            achievement.pack(fill="x", pady=6)
+
+            row = ctk.CTkFrame(
+                achievement,
+                fg_color="transparent"
+            )
+
+            row.pack(fill="x", padx=16, pady=14)
+
+            self.label(
+                row,
+                icon,
+                28
+            ).pack(side="left", padx=(0, 14))
+
+            body = ctk.CTkFrame(
+                row,
+                fg_color="transparent"
+            )
+
+            body.pack(side="left", fill="x", expand=True)
+
+            self.label(
+                body,
+                title,
+                15,
+                True
+            ).pack(anchor="w")
+
+            self.label(
+                body,
+                description,
+                12,
+                color=self.c("muted")
+            ).pack(anchor="w", pady=3)
+
+            self.label(
+                body,
+                "Получено" if unlocked else progress,
+                11,
+                color=self.c("success")
+                if unlocked else self.c("muted")
+            ).pack(anchor="w")
+
+
+    # ЭКРАН 5. СПРАВКА
+
+
+    def screen_help(self, page):
+
+        self.page_header(
+            page,
+            "Справка",
+            "Краткое руководство по HabitTracker"
+        )
+
+        sections = [
+            (
+                "Как создать привычку?",
+                "Открой раздел «Мои привычки» и нажми "
+                "«Добавить привычку». Укажи название, "
+                "описание и дни недели."
+            ),
+            (
+                "Как отметить выполнение?",
+                "На экране «Сегодня» нажми на галочку "
+                "рядом с привычкой. Повторное нажатие "
+                "снимает отметку."
+            ),
+            (
+                "Что такое расписание?",
+                "Привычка появляется на экране «Сегодня» "
+                "только в выбранные для неё дни недели."
+            ),
+            (
+                "Как работает архив?",
+                "Архив позволяет временно скрыть привычку, "
+                "не удаляя её. Её можно восстановить."
+            ),
+            (
+                "Где посмотреть результаты?",
+                "В разделе «Статистика» отображаются "
+                "общие показатели и календарь, "
+                "а в «Достижениях» — награды."
+            )
+        ]
+
+        for title, description in sections:
+
+            card = self.card(page)
+            card.pack(fill="x", pady=6)
+
+            self.label(
+                card,
+                title,
+                15,
+                True
+            ).pack(anchor="w", padx=17, pady=(14, 5))
+
+            self.label(
+                card,
+                description,
+                13,
+                color=self.c("muted"),
+                wraplength=760,
+                justify="left"
+            ).pack(anchor="w", padx=17, pady=(0, 14))
+
+
+    # ВХОД И РЕГИСТРАЦИЯ
+
+
+    def show_login(self):
+
+        self.clear_content()
+
+        page = ctk.CTkFrame(
+            self.content,
+            fg_color="transparent"
+        )
+
+        page.grid(
+            row=0,
+            column=0,
+            sticky="nsew"
+        )
+
+        panel = self.card(page, width=410)
+
+        panel.place(
+            relx=0.5,
+            rely=0.5,
+            anchor="center"
+        )
+
+        self.label(
+            panel,
+            "🌿 HabitTracker",
+            27,
+            True
+        ).pack(pady=(30, 8))
+
+        self.label(
+            panel,
+            "Рады видеть тебя снова",
+            14,
+            color=self.c("muted")
+        ).pack(pady=(0, 22))
+
+        login = ctk.CTkEntry(
+            panel,
+            width=310,
+            height=40,
+            placeholder_text="Логин"
+        )
+
+        login.pack(padx=35, pady=7)
+
+        password = ctk.CTkEntry(
+            panel,
+            width=310,
+            height=40,
+            placeholder_text="Пароль",
+            show="•"
+        )
+
+        password.pack(padx=35, pady=7)
+
+        self.button(
+            panel,
+            "Войти в приложение",
+            lambda: self.login_action(login.get()),
+            primary=True,
+            width=310
+        ).pack(padx=35, pady=(18, 8))
+
+        self.button(
+            panel,
+            "Создать аккаунт",
+            self.show_register,
+            width=310
+        ).pack(padx=35, pady=(0, 10))
+
+        self.button(
+            panel,
+            "Продолжить в демо-режиме",
+            lambda: self.show_screen("Сегодня"),
+            width=310
+        ).pack(padx=35, pady=(0, 28))
+
+    def login_action(self, login):
+
+        if not login.strip():
+
+            messagebox.showwarning(
+                "Вход",
+                "Введите логин или воспользуйтесь демо-режимом."
+            )
+
+            return
+
+        self.user_login = login.strip()
+        self.show_screen("Сегодня")
+
+    def show_register(self):
+
+        self.clear_content()
+
+        page = ctk.CTkFrame(
+            self.content,
+            fg_color="transparent"
+        )
+
+        page.grid(
+            row=0,
+            column=0,
+            sticky="nsew"
+        )
+
+        panel = self.card(page, width=430)
+
+        panel.place(
+            relx=0.5,
+            rely=0.5,
+            anchor="center"
+        )
+
+        self.label(
+            panel,
+            "Создание аккаунта",
+            25,
+            True
+        ).pack(pady=(25, 18))
+
+        login = ctk.CTkEntry(
+            panel,
+            width=330,
+            height=40,
+            placeholder_text="Логин (3–30 символов)"
+        )
+
+        login.pack(padx=35, pady=7)
+
+        password = ctk.CTkEntry(
+            panel,
+            width=330,
+            height=40,
+            placeholder_text="Пароль (не менее 8 символов)",
+            show="•"
+        )
+
+        password.pack(padx=35, pady=7)
+
+        confirm = ctk.CTkEntry(
+            panel,
+            width=330,
+            height=40,
+            placeholder_text="Повторите пароль",
+            show="•"
+        )
+
+        confirm.pack(padx=35, pady=7)
+
+        def register():
+
+            username = login.get().strip()
+
+            if not 3 <= len(username) <= 30:
+
+                messagebox.showwarning(
+                    "Регистрация",
+                    "Логин должен содержать от 3 до 30 символов."
+                )
+
+            elif len(password.get()) < 8:
+
+                messagebox.showwarning(
+                    "Регистрация",
+                    "Пароль должен содержать не менее 8 символов."
+                )
+
+            elif password.get() != confirm.get():
+
+                messagebox.showwarning(
+                    "Регистрация",
+                    "Пароли не совпадают."
+                )
+
+            else:
+
+                messagebox.showinfo(
+                    "Регистрация",
+                    "Демонстрационная проверка пройдена."
+                )
+
+                self.user_login = username
+                self.show_screen("Сегодня")
+
+        self.button(
+            panel,
+            "Зарегистрироваться",
+            register,
+            primary=True,
+            width=330
+        ).pack(padx=35, pady=(18, 8))
+
+        self.button(
+            panel,
+            "Назад ко входу",
+            self.show_login,
+            width=330
+        ).pack(padx=35, pady=(0, 25))
+
+
+# ЗАПУСК ПРИЛОЖЕНИЯ
+
+if __name__ == "__main__":
+
+    init_database()
+    app = HabitTracker()
+    app.mainloop()
