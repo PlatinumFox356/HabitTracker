@@ -361,3 +361,27 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# Базы данных
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Тестирование
+.pytest_cache/
+.coverage
+
+# Локальные настройки
+.env
