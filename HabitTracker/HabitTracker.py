@@ -5,6 +5,8 @@ import calendar
 
 from database import init_database
 from auth import register_user, authenticate_user
+from achievements import check_achievements, get_achievements
+
 
 ctk.set_appearance_mode("light")
 ctk.set_default_color_theme("green")
@@ -1680,8 +1682,7 @@ class HabitTracker(ctk.CTk):
 
 
     # ЭКРАН 4. ДОСТИЖЕНИЯ
-
-
+    
     def screen_achievements(self, page):
 
         self.page_header(
@@ -1690,65 +1691,65 @@ class HabitTracker(ctk.CTk):
             "Отмечай прогресс и радуйся каждому результату"
         )
 
-        total_logs = sum(
-            len(h["done"])
-            for h in self.habits
+        if self.user_id is None:
+
+            self.label(
+                page,
+                "Войдите в аккаунт, чтобы получать достижения.",
+                14,
+                color=self.c("muted")
+            ).pack(anchor="w", pady=(0, 15))
+
+        else:
+            self.refresh_achievements()
+
+        achievements = get_achievements(self.user_id)
+
+        unlocked_count = sum(
+            a["unlocked"] for a in achievements
         )
 
-        active_count = len(self.active_habits())
+        total_count = len(achievements)
 
-        definitions = [
-            (
-                "🌱",
-                "Первый шаг",
-                "Первая отметка выполнения",
-                total_logs >= 1,
-                "1 выполнение",
-                1
-            ),
-            (
-                "🔥",
-                "Неделя без пропусков",
-                "Серия из 7 дней",
-                any(h["streak"] >= 7 for h in self.habits),
-                "7 дней",
-                7
-            ),
-            (
-                "🏆",
-                "Месяц силы воли",
-                "Серия из 30 дней",
-                any(h["streak"] >= 30 for h in self.habits),
-                "30 дней",
-                30
-            ),
-            (
-                "💯",
-                "Сотня",
-                "Выполни привычки 100 раз",
-                total_logs >= 100,
-                f"{total_logs}/100",
-                min(total_logs / 100, 1)
-            ),
-            (
-                "📚",
-                "Коллекционер",
-                "Создай 5 привычек",
-                len(self.habits) >= 5,
-                f"{len(self.habits)}/5",
-                min(len(self.habits) / 5, 1)
-            ),
-            (
-                "⭐",
-                "Идеальная неделя",
-                "Выполни все запланированные привычки",
-                False,
-                "Пока не получено",
-                0
-            )
-        ]
+        # Общий прогресс достижений
+        summary = self.card(page)
+        summary.pack(fill="x", pady=(0, 16))
 
-        for icon, title, description, unlocked, progress, value in definitions:
+        self.label(
+            summary,
+            "Твой прогресс",
+            18,
+            True
+        ).pack(anchor="w", padx=20, pady=(16, 5))
+
+        self.label(
+            summary,
+            f"Получено {unlocked_count} из {total_count} достижений",
+            14,
+            color=self.c("muted")
+        ).pack(anchor="w", padx=20, pady=(0, 10))
+
+        overall_progress = ctk.CTkProgressBar(
+            summary,
+            height=12,
+            progress_color=self.c("accent")
+        )
+
+        overall_progress.pack(
+            fill="x",
+            padx=20,
+            pady=(0, 18)
+        )
+
+        overall_progress.set(
+            unlocked_count / total_count
+            if total_count else 0
+        )
+
+        # Карточки отдельных достижений
+        for item in achievements:
+
+            unlocked = item["unlocked"]
 
             achievement = self.card(page)
             achievement.pack(fill="x", pady=6)
@@ -1762,7 +1763,7 @@ class HabitTracker(ctk.CTk):
 
             self.label(
                 row,
-                icon,
+                item["icon"],
                 28
             ).pack(side="left", padx=(0, 14))
 
@@ -1771,29 +1772,102 @@ class HabitTracker(ctk.CTk):
                 fg_color="transparent"
             )
 
-            body.pack(side="left", fill="x", expand=True)
+            body.pack(
+                side="left",
+                fill="x",
+                expand=True
+            )
 
             self.label(
                 body,
-                title,
+                item["title"],
                 15,
                 True
             ).pack(anchor="w")
 
             self.label(
                 body,
-                description,
+                item["description"],
                 12,
                 color=self.c("muted")
             ).pack(anchor="w", pady=3)
 
+            # Полоса прогресса
+            progress_bar = ctk.CTkProgressBar(
+                body,
+                height=8,
+                progress_color=self.c("success")
+                if unlocked else self.c("accent")
+            )
+
+            progress_bar.pack(
+                fill="x",
+                pady=(7, 5)
+            )
+
+            progress_bar.set(item["progress"])
+
+            # Статус достижения
+            if unlocked:
+
+                unlocked_date = date.fromisoformat(
+                    item["unlocked_at"][:10]
+                ).strftime("%d.%m.%Y")
+
+                status = f"✓ Получено {unlocked_date}"
+
+            elif item["code"] == "perfect_week":
+
+                status = f"Прогресс: {item['current']}%"
+
+            else:
+
+                current = min(
+                    item["current"],
+                    item["threshold"]
+                )
+
+                status = (
+                    f"Прогресс: {current}"
+                    f" / {item['threshold']}"
+                )
+
             self.label(
                 body,
-                "Получено" if unlocked else progress,
+                status,
                 11,
                 color=self.c("success")
                 if unlocked else self.c("muted")
             ).pack(anchor="w")
+
+
+    def refresh_achievements(self):
+        """Проверка и уведомление о новых достижениях."""
+
+        if self.user_id is None:
+            return
+
+        new_achievements = check_achievements(
+            self.user_id
+        )
+
+        if not new_achievements:
+            return
+
+        messages = []
+
+        for item in new_achievements:
+
+            messages.append(
+                f"{item['icon']} {item['title']}\n"
+                f"{item['description']}"
+            )
+
+        messagebox.showinfo(
+            "Новое достижение!",
+            "Поздравляем!\n\n" + "\n\n".join(messages)
+        )
+
 
 
     # ЭКРАН 5. СПРАВКА
@@ -1969,6 +2043,7 @@ class HabitTracker(ctk.CTk):
         )
 
         self.show_screen("Сегодня")
+        self.refresh_achievements()
 
     def show_register(self):
 
