@@ -4,6 +4,7 @@ from datetime import date, timedelta
 import calendar
 
 from database import init_database
+from auth import register_user, authenticate_user
 
 ctk.set_appearance_mode("light")
 ctk.set_default_color_theme("green")
@@ -32,6 +33,7 @@ class HabitTracker(ctk.CTk):
         self.current_screen = "Сегодня"
         self.selected_date = date.today()
         self.user_login = "Гость"
+        self.user_id = None
 
         # состояние статистики и календаря
         self.stats_period = "Неделя"
@@ -149,7 +151,7 @@ class HabitTracker(ctk.CTk):
         self.content.grid_rowconfigure(0, weight=1)
 
         self.build_sidebar()
-        self.show_screen("Сегодня")
+        self.show_login()
 
     # мелкие хелперы, чтоб не повторять одни и те же параметры
 
@@ -1920,7 +1922,7 @@ class HabitTracker(ctk.CTk):
         self.button(
             panel,
             "Войти в приложение",
-            lambda: self.login_action(login.get()),
+            lambda: self.login_action(login.get(), password.get()),
             primary=True,
             width=310
         ).pack(padx=35, pady=(18, 8))
@@ -1939,18 +1941,33 @@ class HabitTracker(ctk.CTk):
             width=310
         ).pack(padx=35, pady=(0, 28))
 
-    def login_action(self, login):
 
-        if not login.strip():
+    def login_action(self, login, password):
 
+        if not login.strip() or not password:
             messagebox.showwarning(
                 "Вход",
-                "Введите логин или воспользуйтесь демо-режимом."
+                "Введите логин и пароль."
             )
-
             return
 
-        self.user_login = login.strip()
+        user = authenticate_user(login, password)
+
+        if user is None:
+            messagebox.showerror(
+                "Ошибка входа",
+                "Неверный логин или пароль."
+            )
+            return
+
+        self.user_id = user["id"]
+        self.user_login = user["login"]
+
+        messagebox.showinfo(
+            "Вход",
+            f"Добро пожаловать, {self.user_login}!"
+        )
+
         self.show_screen("Сегодня")
 
     def show_register(self):
@@ -2016,36 +2033,34 @@ class HabitTracker(ctk.CTk):
 
             username = login.get().strip()
 
-            if not 3 <= len(username) <= 30:
-
-                messagebox.showwarning(
-                    "Регистрация",
-                    "Логин должен содержать от 3 до 30 символов."
-                )
-
-            elif len(password.get()) < 8:
-
-                messagebox.showwarning(
-                    "Регистрация",
-                    "Пароль должен содержать не менее 8 символов."
-                )
-
-            elif password.get() != confirm.get():
-
+            if password.get() != confirm.get():
                 messagebox.showwarning(
                     "Регистрация",
                     "Пароли не совпадают."
                 )
+                return
 
-            else:
-
-                messagebox.showinfo(
-                    "Регистрация",
-                    "Демонстрационная проверка пройдена."
+            try:
+                register_user(
+                    username,
+                    password.get()
                 )
 
-                self.user_login = username
-                self.show_screen("Сегодня")
+            except ValueError as error:
+                messagebox.showwarning(
+                    "Регистрация",
+                    str(error)
+                )
+                return
+
+            messagebox.showinfo(
+                "Регистрация",
+                "Аккаунт успешно создан!"
+            )
+
+            self.show_login()
+
+
 
         self.button(
             panel,

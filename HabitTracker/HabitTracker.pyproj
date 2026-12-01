@@ -21,6 +21,7 @@
     <EnableUnmanagedDebugging>false</EnableUnmanagedDebugging>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="auth.py" />
     <Compile Include="config.py" />
     <Compile Include="database.py" />
     <Compile Include="HabitTracker.py" />
