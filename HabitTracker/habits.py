@@ -4,10 +4,14 @@
 """
 
 import json
-from datetime import date
+from datetime import date, timedelta
 
 from database import get_connection
-from config import DATABASE_PATH, MAX_HABIT_NAME_LENGTH
+from config import (
+    DATABASE_PATH,
+    MAX_HABIT_NAME_LENGTH,
+    MAX_PAST_DAYS
+)
 
 
 def create_habit(
@@ -109,7 +113,7 @@ def get_habits(user_id, db_path=DATABASE_PATH):
                 ORDER BY effective_from
             """, (row["id"],)).fetchall()
 
-            habits.append({
+            habit = {
                 "id": row["id"],
                 "name": row["name"],
                 "description": row["description"] or "",
@@ -118,6 +122,7 @@ def get_habits(user_id, db_path=DATABASE_PATH):
                     log["log_date"] for log in logs
                 },
                 "streak": 0,
+                "best_streak": 0,
                 "archived": bool(row["is_archived"]),
                 "created_at": row["created_at"],
                 "schedules": [
@@ -131,7 +136,16 @@ def get_habits(user_id, db_path=DATABASE_PATH):
                     }
                     for schedule in schedules
                 ]
-            })
+            }
+
+            # Рассчитываем серии привычки
+            streaks = calculate_streaks(habit)
+
+            habit["streak"] = streaks["current_streak"]
+
+            habit["best_streak"] = streaks["best_streak"]
+
+            habits.append(habit)
 
     return habits
 
@@ -330,3 +344,150 @@ def delete_habit(
         if cursor.rowcount == 0:
             raise ValueError("Привычка не найдена.")
 
+def toggle_habit_completion(
+    user_id,
+    habit_id,
+    selected_day,
+    db_path=DATABASE_PATH
+):
+    """Добавление или снятие отметки выполнения привычки."""
+
+    if user_id is None:
+        raise ValueError("Необходимо войти в аккаунт.")
+
+    today = date.today()
+
+    if selected_day > today:
+        raise ValueError(
+            "Нельзя отмечать привычки за будущие даты."
+        )
+
+    if selected_day < today - timedelta(days=MAX_PAST_DAYS):
+        raise ValueError(
+            "Можно изменять отметки только за последние 7 дней."
+        )
+
+    key = selected_day.isoformat()
+
+    with get_connection(db_path) as connection:
+
+        habit = connection.execute("""
+            SELECT *
+            FROM habits
+            WHERE id = ? AND user_id = ?
+        """, (
+            habit_id,
+            user_id
+        )).fetchone()
+
+        if habit is None:
+            raise ValueError("Привычка не найдена.")
+
+        if habit["is_archived"]:
+            raise ValueError(
+                "Нельзя отмечать архивированную привычку."
+            )
+
+        schedules = connection.execute("""
+            SELECT weekdays, effective_from
+            FROM habit_schedules
+            WHERE habit_id = ?
+            ORDER BY effective_from
+        """, (habit_id,)).fetchall()
+
+        habit_data = {
+            "days": json.loads(habit["weekdays"]),
+            "created_at": habit["created_at"],
+            "schedules": [
+                {
+                    "days": json.loads(row["weekdays"]),
+                    "effective_from": row["effective_from"]
+                }
+                for row in schedules
+            ]
+        }
+
+        # Проверяем наличие отметки
+        existing_log = connection.execute("""
+            SELECT id
+            FROM habit_logs
+            WHERE habit_id = ? AND log_date = ?
+        """, (
+            habit_id,
+            key
+        )).fetchone()
+
+        if existing_log is not None:
+
+            # Снимаем существующую отметку
+            connection.execute("""
+                DELETE FROM habit_logs
+                WHERE habit_id = ? AND log_date = ?
+            """, (
+                habit_id,
+                key
+            ))
+
+            return False
+
+        # Проверяем расписание перед добавлением отметки
+        if not is_scheduled(habit_data, selected_day):
+            raise ValueError(
+                "Привычка не запланирована на эту дату."
+            )
+
+        # Сохраняем новую отметку
+        connection.execute("""
+            INSERT INTO habit_logs (
+                habit_id,
+                log_date
+            )
+            VALUES (?, ?)
+        """, (
+            habit_id,
+            key
+        ))
+
+        return True
+def calculate_streaks(habit, today=None):
+    """Расчёт текущей и рекордной серии привычки."""
+
+    today = today or date.today()
+
+    created = date.fromisoformat(
+        habit["created_at"][:10]
+    )
+
+    completed = habit["done"]
+
+    current_streak = 0
+    best_streak = 0
+
+    current = created
+
+    while current <= today:
+
+        if is_scheduled(habit, current):
+
+            key = current.isoformat()
+
+            if key in completed:
+
+                current_streak += 1
+
+                best_streak = max(
+                    best_streak,
+                    current_streak
+                )
+
+            elif current < today:
+
+                # Пропущенный запланированный день
+                current_streak = 0
+
+        current += timedelta(days=1)
+
+    return {
+        "current_streak": current_streak,
+        "best_streak": best_streak
+    }
