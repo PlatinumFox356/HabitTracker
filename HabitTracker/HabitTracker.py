@@ -13,7 +13,8 @@ from habits import (
     is_scheduled,
     archive_habit,
     restore_habit,
-    delete_habit
+    delete_habit,
+    toggle_habit_completion
 )
 
 
@@ -406,6 +407,8 @@ class HabitTracker(ctk.CTk):
 
     def scheduled_count_between(self, start, end):
 
+        end = min(end, date.today())
+
         total = 0
         current = start
 
@@ -421,6 +424,8 @@ class HabitTracker(ctk.CTk):
         return total
 
     def completed_count_between(self, start, end):
+
+        end = min(end, date.today())
 
         total = 0
         current = start
@@ -444,8 +449,13 @@ class HabitTracker(ctk.CTk):
 
     def period_percentage(self, start, end):
 
-        planned = self.scheduled_count_between(start, end)
-        completed = self.completed_count_between(start, end)
+        planned = self.scheduled_count_between(
+            start, end
+        )
+
+        completed = self.completed_count_between(
+            start, end
+        )
 
         if planned == 0:
             return 0
@@ -616,14 +626,40 @@ class HabitTracker(ctk.CTk):
 
     def toggle_habit(self, habit):
 
-        key = self.selected_date.isoformat()
+        if self.user_id is None:
 
-        if key in habit["done"]:
-            habit["done"].remove(key)
-        else:
-            habit["done"].add(key)
+            messagebox.showwarning(
+                "Выполнение привычки",
+                "Войдите в аккаунт."
+            )
+            return
 
+        try:
+
+            completed = toggle_habit_completion(
+                self.user_id,
+                habit["id"],
+                self.selected_date
+            )
+
+        except ValueError as error:
+
+            messagebox.showwarning(
+                "Ошибка",
+                str(error)
+            )
+            return
+
+        # Загружаем обновлённые данные из БД
+        self.habits = get_habits(self.user_id)
+
+        # Обновляем экран
         self.show_screen("Сегодня")
+
+        # Проверяем новые достижения
+        if completed:
+            self.refresh_achievements()
+
 
     def choose_date(self):
 
@@ -1292,9 +1328,36 @@ class HabitTracker(ctk.CTk):
 
         for habit in self.active_habits():
 
-            done = sum(
-                1 for key in habit["done"]
-                if start.isoformat() <= key <= end.isoformat()
+            if not self.active_habits():
+
+                self.label(
+                    page,
+                    "Пока нет активных привычек.",
+                    13,
+                    color=self.c("muted")
+                ).pack(anchor="w", pady=10)
+
+        for habit in self.active_habits():
+
+            planned = 0
+            done = 0
+
+            current = start
+
+            while current <= end:
+
+                if is_scheduled(habit, current):
+
+                    planned += 1
+
+                    if current.isoformat() in habit["done"]:
+                        done += 1
+
+                current += timedelta(days=1)
+
+            percentage = (
+                round(done / planned * 100)
+                if planned else 0
             )
 
             habit_card = self.card(page)
@@ -1303,16 +1366,62 @@ class HabitTracker(ctk.CTk):
             self.label(
                 habit_card,
                 habit["name"],
-                14,
+                15,
                 True
-            ).pack(anchor="w", padx=16, pady=(12, 2))
+            ).pack(
+                anchor="w",
+                padx=16,
+                pady=(12, 4)
+            )
 
             self.label(
                 habit_card,
-                f"Выполнено отметок: {done}",
+                f"Выполнено: {done} из {planned} "
+                f"({percentage}%)",
                 12,
                 color=self.c("muted")
-            ).pack(anchor="w", padx=16, pady=(0, 12))
+            ).pack(
+                anchor="w",
+                padx=16,
+                pady=(0, 6)
+            )
+
+            progress = ctk.CTkProgressBar(
+                habit_card,
+                height=8,
+                progress_color=self.c("accent")
+            )
+
+            progress.pack(
+                fill="x",
+                padx=16,
+                pady=(4, 10)
+            )
+
+            progress.set(
+                done / planned if planned else 0
+            )
+
+            self.label(
+                habit_card,
+                f"🔥 Текущая серия: {habit['streak']}",
+                12
+            ).pack(
+                anchor="w",
+                padx=16,
+                pady=(0, 4)
+            )
+
+            self.label(
+                habit_card,
+                f"🏆 Рекордная серия: "
+                f"{habit.get('best_streak', 0)}",
+                12
+            ).pack(
+                anchor="w",
+                padx=16,
+                pady=(0, 12)
+            )
 
     def change_stats_period(self, period):
 
@@ -1447,13 +1556,15 @@ class HabitTracker(ctk.CTk):
             True
         ).pack(side="left")
 
-        average = round(
-            sum(values) / len(values)
-        ) if values else 0
+        start, end = self.get_period_dates()
+
+        average = self.period_percentage(
+            start, end
+        )
 
         self.label(
             chart_top,
-            f"Среднее: {average}%",
+            f"Выполнение за период: {average}%",
             12,
             True,
             color=self.c("accent")
@@ -1731,7 +1842,11 @@ class HabitTracker(ctk.CTk):
 
                 is_today = current == date.today()
 
-                scheduled = self.scheduled_habits(current)
+                scheduled = (
+                    self.scheduled_habits(current)
+                    if current <= date.today()
+                    else []
+                )
 
                 completed = self.completed_count(
                     scheduled,
@@ -1745,11 +1860,17 @@ class HabitTracker(ctk.CTk):
                 else:
                     color = self.c("surface_alt")
 
-                text_color = (
-                    "#FFFFFF"
-                    if completed > 0
-                    else self.c("text")
-                )
+                if current > date.today():
+
+                    text_color = self.c("muted")
+
+                elif completed > 0:
+
+                    text_color = "#FFFFFF"
+
+                else:
+
+                    text_color = self.c("text")
 
                 cell = ctk.CTkFrame(
                     grid,
@@ -1780,6 +1901,50 @@ class HabitTracker(ctk.CTk):
                     rely=0.5,
                     anchor="center"
                 )
+
+                legend = ctk.CTkFrame(
+            parent,
+            fg_color="transparent"
+        )
+
+        legend.pack(
+            anchor="w",
+            padx=14,
+            pady=(0, 12)
+        )
+
+        for color, title in [
+            ("success", "Всё выполнено"),
+            ("accent", "Частично выполнено"),
+            ("surface_alt", "Нет выполнений")
+        ]:
+
+            row = ctk.CTkFrame(
+                legend,
+                fg_color="transparent"
+            )
+
+            row.pack(anchor="w", pady=2)
+
+            marker = ctk.CTkFrame(
+                row,
+                width=12,
+                height=12,
+                corner_radius=3,
+                fg_color=self.c(color)
+            )
+
+            marker.pack(
+                side="left",
+                padx=(0, 8)
+            )
+
+            self.label(
+                row,
+                title,
+                11,
+                color=self.c("muted")
+            ).pack(side="left")
 
 
     # ЭКРАН 4. ДОСТИЖЕНИЯ
