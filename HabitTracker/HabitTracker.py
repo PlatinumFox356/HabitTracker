@@ -6,6 +6,15 @@ import calendar
 from database import init_database
 from auth import register_user, authenticate_user
 from achievements import check_achievements, get_achievements
+from habits import (
+    create_habit,
+    get_habits,
+    update_habit,
+    is_scheduled,
+    archive_habit,
+    restore_habit,
+    delete_habit
+)
 
 
 ctk.set_appearance_mode("light")
@@ -379,10 +388,12 @@ class HabitTracker(ctk.CTk):
         ]
 
     def scheduled_habits(self, selected_day):
+
         return [
             h for h in self.active_habits()
-            if selected_day.weekday() in h["days"]
+            if is_scheduled(h, selected_day)
         ]
+
 
     def completed_count(self, habits, selected_day):
 
@@ -402,7 +413,7 @@ class HabitTracker(ctk.CTk):
 
             for habit in self.active_habits():
 
-                if current.weekday() in habit["days"]:
+                if is_scheduled(habit, current):
                     total += 1
 
             current += timedelta(days=1)
@@ -421,7 +432,7 @@ class HabitTracker(ctk.CTk):
             for habit in self.active_habits():
 
                 if (
-                    current.weekday() in habit["days"]
+                    is_scheduled(habit, current)
                     and key in habit["done"]
                 ):
                     total += 1
@@ -429,6 +440,7 @@ class HabitTracker(ctk.CTk):
             current += timedelta(days=1)
 
         return total
+
 
     def period_percentage(self, start, end):
 
@@ -962,28 +974,54 @@ class HabitTracker(ctk.CTk):
 
                 return
 
-            if editing:
+            
+            if self.user_id is None:
 
-                habit["name"] = name
-                habit["description"] = desc_entry.get().strip()
-                habit["days"] = selected
+                messagebox.showwarning(
+                    "Привычки",
+                    "Войдите в аккаунт для сохранения привычки.",
+                    parent=dialog
+                )
+                return
 
-            else:
+            try:
 
-                self.habits.append({
-                    "id": self.next_habit_id,
-                    "name": name,
-                    "description": desc_entry.get().strip(),
-                    "days": selected,
-                    "done": set(),
-                    "streak": 0,
-                    "archived": False
-                })
+                if editing:
 
-                self.next_habit_id += 1
+                    update_habit(
+                        self.user_id,
+                        habit["id"],
+                        name,
+                        desc_entry.get().strip(),
+                        selected
+                    )
+
+                else:
+
+                    create_habit(
+                        self.user_id,
+                        name,
+                        desc_entry.get().strip(),
+                        selected
+                    )
+
+            except ValueError as error:
+
+                messagebox.showwarning(
+                    "Ошибка",
+                    str(error),
+                    parent=dialog
+                )
+                return
+
+            self.habits = get_habits(self.user_id)
 
             dialog.destroy()
+
             self.show_screen("Мои привычки")
+
+            self.refresh_achievements()
+
 
         self.button(
             dialog,
@@ -994,18 +1032,62 @@ class HabitTracker(ctk.CTk):
 
     def archive_habit(self, habit):
 
-        habit["archived"] = True
+        if not messagebox.askyesno(
+            "Архивация",
+            f"Переместить привычку «{habit['name']}» в архив?"
+        ):
+            return
+
+        try:
+
+            archive_habit(
+                self.user_id,
+                habit["id"]
+            )
+
+        except ValueError as error:
+
+            messagebox.showwarning(
+                "Ошибка",
+                str(error)
+            )
+            return
+
+        self.habits = get_habits(self.user_id)
+
         self.show_screen("Мои привычки")
+
 
     def delete_habit(self, habit):
 
-        if messagebox.askyesno(
-            "Удаление",
-            f"Удалить привычку «{habit['name']}»?"
+        if not messagebox.askyesno(
+            "Удаление привычки",
+            f"Удалить привычку «{habit['name']}»?\n\n"
+            "История выполнения и расписания будет удалена.\n"
+            "Полученные достижения сохранятся.\n\n"
+            "Это действие нельзя отменить."
         ):
+            return
 
-            self.habits.remove(habit)
-            self.show_screen("Мои привычки")
+        try:
+
+            delete_habit(
+                self.user_id,
+                habit["id"]
+            )
+
+        except ValueError as error:
+
+            messagebox.showwarning(
+                "Ошибка",
+                str(error)
+            )
+            return
+
+        self.habits = get_habits(self.user_id)
+
+        self.show_screen("Мои привычки")
+
 
     def show_archive(self):
 
@@ -1061,9 +1143,28 @@ class HabitTracker(ctk.CTk):
 
     def restore_habit(self, habit, dialog):
 
-        habit["archived"] = False
+        try:
+
+            restore_habit(
+                self.user_id,
+                habit["id"]
+            )
+
+        except ValueError as error:
+
+            messagebox.showwarning(
+                "Ошибка",
+                str(error),
+                parent=dialog
+            )
+            return
+
+        self.habits = get_habits(self.user_id)
+
         dialog.destroy()
+
         self.show_screen("Мои привычки")
+
 
     # экран "Статистика"
 
@@ -1939,6 +2040,12 @@ class HabitTracker(ctk.CTk):
 
     def show_login(self):
 
+        self.user_id = None
+        self.user_login = "Гость"
+        self.habits = []
+        self.selected_date = date.today()
+
+        self.build_sidebar()
         self.clear_content()
 
         page = ctk.CTkFrame(
@@ -2036,6 +2143,8 @@ class HabitTracker(ctk.CTk):
 
         self.user_id = user["id"]
         self.user_login = user["login"]
+        self.habits = get_habits(self.user_id)
+        self.selected_date = date.today()
 
         messagebox.showinfo(
             "Вход",

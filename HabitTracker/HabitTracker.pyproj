@@ -11,6 +11,7 @@
     <OutputPath>.</OutputPath>
     <Name>HabitTracker</Name>
     <RootNamespace>HabitTracker</RootNamespace>
+    <TestFramework>Pytest</TestFramework>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
     <DebugSymbols>true</DebugSymbols>
@@ -25,6 +26,7 @@
     <Compile Include="auth.py" />
     <Compile Include="config.py" />
     <Compile Include="database.py" />
+    <Compile Include="habits.py" />
     <Compile Include="HabitTracker.py" />
     <Compile Include="tests\test_achievements.py" />
   </ItemGroup>
