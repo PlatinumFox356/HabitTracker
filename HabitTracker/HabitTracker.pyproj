@@ -24,7 +24,19 @@
     <Compile Include="auth.py" />
     <Compile Include="config.py" />
     <Compile Include="database.py" />
+    <Compile Include="demo_habits.py" />
     <Compile Include="HabitTracker.py" />
+    <Compile Include="repositories\tracking_repo.py" />
+    <Compile Include="run_tracking.py" />
+    <Compile Include="services\tracking_service.py" />
+    <Compile Include="ui\habit_stats_screen.py" />
+    <Compile Include="ui\today_screen.py" />
+    <Compile Include="weekdays.py" />
+  </ItemGroup>
+  <ItemGroup>
+    <Folder Include="ui\" />
+    <Folder Include="services\" />
+    <Folder Include="repositories\" />
   </ItemGroup>
   <Import Project="$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)\Python Tools\Microsoft.PythonTools.targets" />
   <!-- Uncomment the CoreCompile target to enable the Build command in
