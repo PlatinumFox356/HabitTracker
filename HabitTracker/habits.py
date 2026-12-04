@@ -42,6 +42,8 @@ def create_habit(
 
     weekdays = sorted(set(weekdays))
     weekdays_json = json.dumps(weekdays)
+
+    # Дата создания привычки и начального расписания
     today = date.today().isoformat()
 
     with get_connection(db_path) as connection:
@@ -65,6 +67,7 @@ def create_habit(
 
         habit_id = cursor.lastrowid
 
+        # Сохранение начального расписания
         connection.execute("""
             INSERT INTO habit_schedules (
                 habit_id,
@@ -79,7 +82,6 @@ def create_habit(
         ))
 
     return habit_id
-
 
 def get_habits(user_id, db_path=DATABASE_PATH):
     """Получение привычек конкретного пользователя."""
@@ -179,10 +181,15 @@ def update_habit(
 
     weekdays = sorted(set(weekdays))
     weekdays_json = json.dumps(weekdays)
-    today = date.today().isoformat()
+
+    # Новое расписание вступает в силу завтра
+    tomorrow = (
+        date.today() + timedelta(days=1)
+    ).isoformat()
 
     with get_connection(db_path) as connection:
 
+        # Получение редактируемой привычки
         habit = connection.execute("""
             SELECT *
             FROM habits
@@ -196,6 +203,7 @@ def update_habit(
             json.loads(habit["weekdays"])
         )
 
+        # Обновление основных данных привычки
         connection.execute("""
             UPDATE habits
             SET
@@ -230,10 +238,9 @@ def update_habit(
             """, (
                 habit_id,
                 weekdays_json,
-                today
+                tomorrow
             ))
-
-            
+         
 def is_scheduled(habit, selected_day):
     """Проверка расписания привычки на указанную дату."""
 
