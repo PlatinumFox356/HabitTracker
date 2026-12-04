@@ -28,10 +28,6 @@
     <Compile Include="database.py" />
     <Compile Include="habits.py" />
     <Compile Include="HabitTracker.py" />
-    <Compile Include="tests\test_achievements.py" />
-  </ItemGroup>
-  <ItemGroup>
-    <Folder Include="tests\" />
   </ItemGroup>
   <Import Project="$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)\Python Tools\Microsoft.PythonTools.targets" />
   <!-- Uncomment the CoreCompile target to enable the Build command in
