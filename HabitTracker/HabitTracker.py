@@ -42,7 +42,7 @@ class HabitTracker(ctk.CTk):
         self.minsize(980, 650)
 
         # что сейчас открыто и на какую дату смотрим
-        self.current_screen = "Сегодня"
+        self.current_screen = "Вход"
         self.selected_date = date.today()
         self.user_login = "Гость"
         self.user_id = None
@@ -53,56 +53,8 @@ class HabitTracker(ctk.CTk):
         self.calendar_year = date.today().year
         self.showing_archive = False
 
-        # тестовые привычки, чтоб приложение не было пустым при запуске
-        self.habits = [
-            {
-                "id": 1,
-                "name": "Читать книгу",
-                "description": "Хотя бы 10 страниц",
-                "days": [0, 1, 2, 3, 4, 5, 6],
-                "done": set(),
-                "streak": 5,
-                "archived": False
-            },
-            {
-                "id": 2,
-                "name": "Заниматься спортом",
-                "description": "Немного движения каждый день",
-                "days": [0, 2, 4],
-                "done": set(),
-                "streak": 7,
-                "archived": False
-            },
-            {
-                "id": 3,
-                "name": "Пить воду",
-                "description": "Следить за водным балансом",
-                "days": [0, 1, 2, 3, 4, 5, 6],
-                "done": set(),
-                "streak": 5,
-                "archived": False
-            },
-            {
-                "id": 4,
-                "name": "Изучать английский",
-                "description": "Минимум 20 минут",
-                "days": [1, 3, 5],
-                "done": set(),
-                "streak": 3,
-                "archived": False
-            },
-            {
-                "id": 5,
-                "name": "Рано ложиться спать",
-                "description": "Соблюдать режим сна",
-                "days": [0, 1, 2, 3, 4, 5, 6],
-                "done": set(),
-                "streak": 2,
-                "archived": True
-            }
-        ]
-
-        self.next_habit_id = 6
+        # Привычки авторизованного пользователя
+        self.habits = []
 
         # палитра под светлую и тёмную тему
         self.colors = {
@@ -277,7 +229,7 @@ class HabitTracker(ctk.CTk):
             "Достижения",
             "Статистика",
             "Справка"
-        ]
+        ] if self.user_id is not None else []
 
         for name in items:
 
@@ -327,27 +279,45 @@ class HabitTracker(ctk.CTk):
         if self.dark_mode:
             self.theme_switch.select()
 
-        self.button(
-            self.sidebar,
-            "Выйти",
-            self.show_login
-        ).pack(side="bottom", fill="x", padx=16, pady=20)
+        if self.user_id is not None:
+            self.button(
+                self.sidebar,
+                "Выйти",
+                self.show_login
+            ).pack(side="bottom", fill="x", padx=16, pady=20)
 
     def toggle_theme(self):
 
         self.dark_mode = bool(self.theme_switch.get())
 
-        # перекрашиваем контейнеры и пересобираем всё заново
+        ctk.set_appearance_mode(
+            "dark" if self.dark_mode else "light"
+        )
+
         self.configure(fg_color=self.c("app"))
         self.sidebar.configure(fg_color=self.c("sidebar"))
         self.content.configure(fg_color=self.c("app"))
 
-        self.build_sidebar()
-        self.show_screen(self.current_screen)
+        if self.user_id is None:
+
+            self.build_sidebar()
+
+            if self.current_screen == "Регистрация":
+                self.show_register()
+            else:
+                self.show_login()
+
+        else:
+            self.show_screen(self.current_screen)
+
 
     # роутинг между экранами
 
     def show_screen(self, name):
+
+        if self.user_id is None:
+            self.show_login()
+            return
 
         self.current_screen = name
         self.build_sidebar()
@@ -1947,7 +1917,7 @@ class HabitTracker(ctk.CTk):
             ).pack(side="left")
 
 
-    # ЭКРАН 4. ДОСТИЖЕНИЯ
+    # экран 4 достижения
     
     def screen_achievements(self, page):
 
@@ -2136,7 +2106,7 @@ class HabitTracker(ctk.CTk):
 
 
 
-    # ЭКРАН 5. СПРАВКА
+    # экран 5 справка
 
 
     def screen_help(self, page):
@@ -2161,22 +2131,63 @@ class HabitTracker(ctk.CTk):
                 "снимает отметку."
             ),
             (
+                "Можно ли изменить прошлые отметки?",
+                "Отметки можно изменять за текущий день "
+                "и предыдущие 7 дней. Отмечать выполнение "
+                "за будущие даты нельзя."
+            ),
+            (
                 "Что такое расписание?",
                 "Привычка появляется на экране «Сегодня» "
-                "только в выбранные для неё дни недели."
+                "только в запланированные дни. "
+                "История изменений расписания сохраняется."
+            ),
+            (
+                "Как рассчитываются серии?",
+                "Серия — количество последовательных "
+                "выполненных запланированных дней. "
+                "Дни отдыха не прерывают серию. "
+                "Пропущенный запланированный день "
+                "обнуляет текущую серию."
             ),
             (
                 "Как работает архив?",
-                "Архив позволяет временно скрыть привычку, "
-                "не удаляя её. Её можно восстановить."
+                "Архив позволяет временно скрыть привычку "
+                "без удаления истории. Архивированную "
+                "привычку можно восстановить."
+            ),
+            (
+                "Что происходит при удалении привычки?",
+                "Привычка, её расписание и история выполнения "
+                "удаляются без возможности восстановления. "
+                "Полученные достижения сохраняются."
+            ),
+            (
+                "Как получить достижения?",
+                "Достижения выдаются автоматически "
+                "при выполнении определённых условий. "
+                "Каждая награда выдаётся только один раз."
+            ),
+            (
+                "Где посмотреть достижения?",
+                "В разделе «Достижения» отображаются "
+                "все шесть наград, прогресс их получения "
+                "и даты получения открытых наград."
             ),
             (
                 "Где посмотреть результаты?",
-                "В разделе «Статистика» отображаются "
-                "общие показатели и календарь, "
-                "а в «Достижениях» — награды."
+                "В разделе «Статистика» доступны показатели "
+                "за неделю, месяц и год, серии привычек "
+                "и календарь выполнения."
+            ),
+            (
+                "Сохраняются ли мои данные?",
+                "Привычки, отметки и достижения сохраняются "
+                "в локальной базе данных SQLite. "
+                "Каждый аккаунт имеет собственные данные."
             )
         ]
+
 
         for title, description in sections:
 
@@ -2200,15 +2211,28 @@ class HabitTracker(ctk.CTk):
             ).pack(anchor="w", padx=17, pady=(0, 14))
 
 
-    # ВХОД И РЕГИСТРАЦИЯ
+    # вход и регистрация
 
 
     def show_login(self):
 
+        # Очистка данных предыдущего пользователя
         self.user_id = None
-        self.user_login = "Гость"
+        self.user_login = "Не авторизован"
         self.habits = []
+
+        # Сброс состояния интерфейса
+        self.current_screen = "Вход"
         self.selected_date = date.today()
+        self.stats_period = "Неделя"
+        self.calendar_month = date.today().month
+        self.calendar_year = date.today().year
+        self.showing_archive = False
+
+        # Закрытие дополнительных окон
+        for child in self.winfo_children():
+            if isinstance(child, ctk.CTkToplevel):
+                child.destroy()
 
         self.build_sidebar()
         self.clear_content()
@@ -2280,13 +2304,6 @@ class HabitTracker(ctk.CTk):
             width=310
         ).pack(padx=35, pady=(0, 10))
 
-        self.button(
-            panel,
-            "Продолжить в демо-режиме",
-            lambda: self.show_screen("Сегодня"),
-            width=310
-        ).pack(padx=35, pady=(0, 28))
-
 
     def login_action(self, login, password):
 
@@ -2321,6 +2338,7 @@ class HabitTracker(ctk.CTk):
 
     def show_register(self):
 
+        self.current_screen = "Регистрация"
         self.clear_content()
 
         page = ctk.CTkFrame(
@@ -2427,7 +2445,7 @@ class HabitTracker(ctk.CTk):
         ).pack(padx=35, pady=(0, 25))
 
 
-# ЗАПУСК ПРИЛОЖЕНИЯ
+# запуск приложения
 
 if __name__ == "__main__":
 

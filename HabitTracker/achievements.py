@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 from database import get_connection
 from config import DATABASE_PATH
-
+from habits import calculate_streaks, is_scheduled
 
 # Иконки достижений
 ACHIEVEMENT_ICONS = {
@@ -58,61 +58,57 @@ def get_metrics(connection, user_id, today):
             ORDER BY effective_from
         """, (habit["id"],)).fetchall()
 
-        days = json.loads(habit["weekdays"])
+        habit_data = {
+            "created_at": habit["created_at"],
+            "days": json.loads(habit["weekdays"]),
+            "done": completed,
+            "schedules": [
+                {
+                    "days": json.loads(row["weekdays"]),
+                    "effective_from": row["effective_from"]
+                }
+                for row in schedules
+            ]
+        }
 
-        if schedules:
-            days = json.loads(schedules[0]["weekdays"])
+        # Используем общий алгоритм расчёта серий
+        streaks = calculate_streaks(
+            habit_data,
+            today
+        )
 
-        schedule_index = 0
+        best_streak = max(
+            best_streak,
+            streaks["best_streak"]
+        )
+
+        # Архивированные привычки не учитываем
+        # при расчёте идеальной недели
+        if habit["is_archived"]:
+            continue
+
         current = created
-        streak = 0
 
         while current <= today:
 
-            key = current.isoformat()
+            if is_scheduled(habit_data, current):
 
-            # Учитываем изменения расписания
-            while (
-                schedule_index < len(schedules)
-                and schedules[schedule_index]["effective_from"]
-                <= key
-            ):
-                days = json.loads(
-                    schedules[schedule_index]["weekdays"]
+                monday = current - timedelta(
+                    days=current.weekday()
                 )
-                schedule_index += 1
 
-            if current.weekday() in days:
+                week = weeks.setdefault(
+                    monday,
+                    {"planned": 0, "completed": 0}
+                )
 
-                done = key in completed
+                week["planned"] += 1
 
-                # Расчёт серии запланированных дней
-                if done:
-                    streak += 1
-                    best_streak = max(best_streak, streak)
-                else:
-                    streak = 0
-
-                # Расчёт выполнения за неделю
-                if not habit["is_archived"]:
-
-                    monday = current - timedelta(
-                        days=current.weekday()
-                    )
-
-                    week = weeks.setdefault(
-                        monday,
-                        {"planned": 0, "completed": 0}
-                    )
-
-                    week["planned"] += 1
-
-                    if done:
-                        week["completed"] += 1
+                if current.isoformat() in completed:
+                    week["completed"] += 1
 
             current += timedelta(days=1)
 
-    # Прогресс идеальной недели
     weekly_percentage = 0
 
     for monday, week in weeks.items():
@@ -127,7 +123,6 @@ def get_metrics(connection, user_id, today):
             // week["planned"]
         )
 
-        # Незавершённая неделя не выдаёт награду
         if sunday > today:
             percentage = min(percentage, 99)
 
@@ -142,6 +137,7 @@ def get_metrics(connection, user_id, today):
         "habit_count": len(habits),
         "weekly_percentage": weekly_percentage
     }
+
 
 
 def check_achievements(
